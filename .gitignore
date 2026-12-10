@@ -1,0 +1,8 @@
+﻿*.exe
+*.o
+*.obj
+a.out
+/task1
+/task2
+/task3
+/task4
