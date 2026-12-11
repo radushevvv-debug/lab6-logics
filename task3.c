@@ -2,6 +2,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 typedef struct Graph {
     size_t size;
@@ -90,7 +91,7 @@ int find_vertex(const Graph *graph, size_t limit, int label)
     return -1;
 }
 
-int read_graph(const char *name, Graph *graph)
+int read_graph_vertices(const char *name, Graph *graph)
 {
     int size;
 
@@ -104,39 +105,22 @@ int read_graph(const char *name, Graph *graph)
 
     *graph = create_graph((size_t)size);
 
-    printf("Enter %d distinct vertex labels: ", size);
-    fflush(stdout);
-
     for (size_t i = 0; i < graph->size; i++) {
-        int label;
-
-        if (!read_int(&label) || find_vertex(graph, i, label) >= 0) {
-            fprintf(stderr, "Vertex labels must be distinct integers.\n");
-            return 0;
-        }
-
-        graph->labels[i] = label;
-    }
-
-    puts("Enter the adjacency matrix using 0 and 1:");
-    fflush(stdout);
-
-    for (size_t i = 0; i < graph->size; i++) {
-        for (size_t j = 0; j < graph->size; j++) {
-            int value;
-
-            if (!read_int(&value) || (value != 0 && value != 1) ||
-                (i == j && value != 0) ||
-                (i > j && value != graph->matrix[j][i])) {
-                fprintf(stderr, "Expected a symmetric 0/1 matrix with a zero diagonal.\n");
-                return 0;
-            }
-
-            graph->matrix[i][j] = value;
-        }
+        graph->labels[i] = (int)i + 1;
     }
 
     return 1;
+}
+
+void generate_graph(Graph *graph)
+{
+    for (size_t i = 0; i < graph->size; i++) {
+        for (size_t j = i + 1; j < graph->size; j++) {
+            int edge = rand() % 2;
+            graph->matrix[i][j] = edge;
+            graph->matrix[j][i] = edge;
+        }
+    }
 }
 
 Vertex *map_vertices(const Graph *first, const Graph *second, size_t *count)
@@ -265,11 +249,19 @@ int main(void)
     Graph first = {0};
     Graph second = {0};
 
-    if (!read_graph("G1", &first) || !read_graph("G2", &second)) {
+    if (!read_graph_vertices("G1", &first) ||
+        !read_graph_vertices("G2", &second)) {
         free_graph(&second);
         free_graph(&first);
         return EXIT_FAILURE;
     }
+
+    srand((unsigned int)time(NULL));
+    generate_graph(&first);
+    generate_graph(&second);
+
+    print_matrix(&first, "G1 adjacency matrix:");
+    print_matrix(&second, "G2 adjacency matrix:");
 
     size_t count;
     Vertex *vertices = map_vertices(&first, &second, &count);
