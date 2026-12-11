@@ -3,10 +3,10 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 typedef struct Graph {
     size_t size;
-    int *labels;
     int **matrix;
 } Graph;
 
@@ -42,103 +42,63 @@ void free_matrix(int **matrix, size_t size)
     free(matrix);
 }
 
-void free_graph(Graph *graph)
-{
-    free_matrix(graph->matrix, graph->size);
-    free(graph->labels);
-}
-
-int read_int(int *value)
+size_t read_vertex_count(const char *name)
 {
     char token[64];
     char *end;
+
+    printf("%s. Enter the number of vertices: ", name);
+    fflush(stdout);
 
     if (scanf("%63s", token) != 1) {
         return 0;
     }
 
     errno = 0;
-    long number = strtol(token, &end, 10);
+    long size = strtol(token, &end, 10);
 
     if (end == token || *end != '\0' || errno == ERANGE ||
-        number < INT_MIN || number > INT_MAX) {
+        size <= 0 || size > INT_MAX) {
         return 0;
     }
 
-    *value = (int)number;
-    return 1;
+    return (size_t)size;
 }
 
-int read_graph(const char *name, Graph *graph)
+void generate_graph(Graph *graph)
 {
-    int size;
-
-    printf("%s. Enter the number of vertices: ", name);
-    fflush(stdout);
-
-    if (!read_int(&size) || size <= 0) {
-        fprintf(stderr, "Enter a positive number of vertices.\n");
-        return 0;
-    }
-
-    graph->size = (size_t)size;
-    graph->labels = allocate_array(graph->size, sizeof(*graph->labels));
-    graph->matrix = allocate_matrix(graph->size);
-
-    printf("Enter %d distinct vertex labels: ", size);
-    fflush(stdout);
-
     for (size_t i = 0; i < graph->size; i++) {
-        if (!read_int(&graph->labels[i])) {
-            fprintf(stderr, "Vertex labels must be integers.\n");
-            return 0;
-        }
-
-        for (size_t j = 0; j < i; j++) {
-            if (graph->labels[i] == graph->labels[j]) {
-                fprintf(stderr, "Vertex labels must be distinct.\n");
-                return 0;
-            }
+        for (size_t j = i + 1; j < graph->size; j++) {
+            int edge = rand() % 2;
+            graph->matrix[i][j] = edge;
+            graph->matrix[j][i] = edge;
         }
     }
+}
 
-    puts("Enter the adjacency matrix using 0 and 1:");
-    fflush(stdout);
+void print_graph(const Graph *graph, const char *name)
+{
+    printf("\n%s adjacency matrix:\n", name);
+    printf("    ");
+
+    for (size_t j = 0; j < graph->size; j++) {
+        printf(" %3zu", j + 1);
+    }
+    putchar('\n');
 
     for (size_t i = 0; i < graph->size; i++) {
+        printf("%4zu", i + 1);
+
         for (size_t j = 0; j < graph->size; j++) {
-            int value;
-
-            if (!read_int(&value) || (value != 0 && value != 1) ||
-                (i == j && value != 0) ||
-                (i > j && value != graph->matrix[j][i])) {
-                fprintf(stderr, "Expected a symmetric 0/1 matrix with a zero diagonal.\n");
-                return 0;
-            }
-
-            graph->matrix[i][j] = value;
+            printf(" %3d", graph->matrix[i][j]);
         }
+        putchar('\n');
     }
-
-    return 1;
 }
 
 int **build_cartesian_product(const Graph *first, const Graph *second,
-                             size_t *product_size)
+                             size_t size)
 {
-    if (first->size > SIZE_MAX / second->size) {
-        fprintf(stderr, "The Cartesian product is too large.\n");
-        return NULL;
-    }
-
-    size_t size = first->size * second->size;
-    if (size > SIZE_MAX / sizeof(int) / size) {
-        fprintf(stderr, "The Cartesian product matrix is too large.\n");
-        return NULL;
-    }
-
-    *product_size = size;
-
     int **matrix = allocate_matrix(size);
     size_t second_size = second->size;
 
@@ -161,41 +121,33 @@ int **build_cartesian_product(const Graph *first, const Graph *second,
     return matrix;
 }
 
-int format_vertex(char *label, size_t capacity, const Graph *first,
-                  const Graph *second, size_t index)
+void format_vertex(char *label, size_t capacity,
+                   size_t index, size_t second_size)
 {
-    size_t a = index / second->size;
-    size_t b = index % second->size;
+    size_t a = index / second_size + 1;
+    size_t b = index % second_size + 1;
 
-    return snprintf(label, capacity, "(%d,%d)",
-                    first->labels[a], second->labels[b]);
+    snprintf(label, capacity, "(%zu,%zu)", a, b);
 }
 
 void print_product(int **matrix, size_t size,
-                   const Graph *first, const Graph *second)
+                   size_t first_size, size_t second_size)
 {
     char label[64];
-    int width = 1;
-
-    for (size_t i = 0; i < size; i++) {
-        int length = format_vertex(label, sizeof(label), first, second, i);
-
-        if (length > width) {
-            width = length;
-        }
-    }
+    int width = snprintf(label, sizeof(label), "(%zu,%zu)",
+                         first_size, second_size);
 
     printf("\nCartesian product G1 x G2 (%zu vertices):\n", size);
     printf("%*s", width, "");
 
     for (size_t j = 0; j < size; j++) {
-        format_vertex(label, sizeof(label), first, second, j);
+        format_vertex(label, sizeof(label), j, second_size);
         printf(" %*s", width, label);
     }
     putchar('\n');
 
     for (size_t i = 0; i < size; i++) {
-        format_vertex(label, sizeof(label), first, second, i);
+        format_vertex(label, sizeof(label), i, second_size);
         printf("%*s", width, label);
 
         for (size_t j = 0; j < size; j++) {
@@ -207,26 +159,44 @@ void print_product(int **matrix, size_t size,
 
 int main(void)
 {
-    Graph first = {0};
-    Graph second = {0};
-
-    if (!read_graph("G1", &first) || !read_graph("G2", &second)) {
-        free_graph(&second);
-        free_graph(&first);
+    size_t n1 = read_vertex_count("G1");
+    if (n1 == 0) {
+        fprintf(stderr, "Enter a positive number of vertices for G1.\n");
         return EXIT_FAILURE;
     }
 
-    size_t size;
-    int **product = build_cartesian_product(&first, &second, &size);
-    int status = EXIT_FAILURE;
-
-    if (product != NULL) {
-        print_product(product, size, &first, &second);
-        free_matrix(product, size);
-        status = EXIT_SUCCESS;
+    size_t n2 = read_vertex_count("G2");
+    if (n2 == 0) {
+        fprintf(stderr, "Enter a positive number of vertices for G2.\n");
+        return EXIT_FAILURE;
     }
 
-    free_graph(&second);
-    free_graph(&first);
-    return status;
+    if (n1 > SIZE_MAX / n2) {
+        fprintf(stderr, "The Cartesian product is too large.\n");
+        return EXIT_FAILURE;
+    }
+
+    size_t size = n1 * n2;
+    if (size > SIZE_MAX / sizeof(int) / size) {
+        fprintf(stderr, "The Cartesian product matrix is too large.\n");
+        return EXIT_FAILURE;
+    }
+
+    Graph first = {n1, allocate_matrix(n1)};
+    Graph second = {n2, allocate_matrix(n2)};
+
+    srand((unsigned int)time(NULL));
+    generate_graph(&first);
+    generate_graph(&second);
+
+    print_graph(&first, "G1");
+    print_graph(&second, "G2");
+
+    int **product = build_cartesian_product(&first, &second, size);
+    print_product(product, size, n1, n2);
+
+    free_matrix(product, size);
+    free_matrix(second.matrix, n2);
+    free_matrix(first.matrix, n1);
+    return EXIT_SUCCESS;
 }
