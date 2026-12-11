@@ -15,7 +15,8 @@ typedef struct Change {
     int size;
     int kept;
     int removed;
-    int split;
+    int clone_source;
+    int keep_loops;
 } Change;
 
 int read_int(const char *prompt, int *value)
@@ -183,8 +184,8 @@ int insert_neighbor(Neighbor **link, int vertex)
 
 int add_list_edge(Neighbor **lists, int a, int b)
 {
-    return a == b ||
-           (insert_neighbor(&lists[a], b) && insert_neighbor(&lists[b], a));
+    return insert_neighbor(&lists[a], b) &&
+           (a == b || insert_neighbor(&lists[b], a));
 }
 
 Neighbor **build_lists(int **matrix, int n)
@@ -195,7 +196,7 @@ Neighbor **build_lists(int **matrix, int n)
     }
 
     for (int i = 0; i < n; i++) {
-        for (int j = i + 1; j < n; j++) {
+        for (int j = i; j < n; j++) {
             if (matrix[i][j] == 1 && !add_list_edge(lists, i, j)) {
                 free_lists(lists, n);
                 return NULL;
@@ -238,24 +239,6 @@ int map_vertex(int vertex, const Change *change)
     return vertex - (vertex > change->removed);
 }
 
-void transform_edge(int *a, int *b, const Change *change, int *split_edges)
-{
-    if (change->split >= 0 && (*a == change->split || *b == change->split)) {
-        (*split_edges)++;
-
-        if (*split_edges % 2 == 0) {
-            if (*a == change->split) {
-                *a = change->size - 1;
-            } else {
-                *b = change->size - 1;
-            }
-        }
-    }
-
-    *a = map_vertex(*a, change);
-    *b = map_vertex(*b, change);
-}
-
 int **transform_matrix(int **matrix, int n, const Change *change)
 {
     int **result = allocate_matrix(change->size);
@@ -263,17 +246,13 @@ int **transform_matrix(int **matrix, int n, const Change *change)
         return NULL;
     }
 
-    int split_edges = 0;
-
     for (int i = 0; i < n; i++) {
-        for (int j = i + 1; j < n; j++) {
+        for (int j = i; j < n; j++) {
             if (matrix[i][j] == 1) {
-                int a = i;
-                int b = j;
+                int a = map_vertex(i, change);
+                int b = map_vertex(j, change);
 
-                transform_edge(&a, &b, change, &split_edges);
-
-                if (a != b) {
+                if (a != b || change->keep_loops) {
                     result[a][b] = 1;
                     result[b][a] = 1;
                 }
@@ -281,10 +260,17 @@ int **transform_matrix(int **matrix, int n, const Change *change)
         }
     }
 
-    if (change->split >= 0) {
-        int added = change->size - 1;
-        result[change->split][added] = 1;
-        result[added][change->split] = 1;
+    if (change->clone_source >= 0) {
+        int clone = change->size - 1;
+
+        for (int neighbor = 0; neighbor < n; neighbor++) {
+            int edge = matrix[change->clone_source][neighbor];
+            result[clone][neighbor] = edge;
+            result[neighbor][clone] = edge;
+        }
+
+        result[clone][change->clone_source] = 1;
+        result[change->clone_source][clone] = 1;
     }
 
     return result;
@@ -297,17 +283,14 @@ Neighbor **transform_lists(Neighbor **lists, int n, const Change *change)
         return NULL;
     }
 
-    int split_edges = 0;
-
     for (int i = 0; i < n; i++) {
-        for (Neighbor *node = lists[i]; node != NULL; node = node->next) {
-            if (i < node->vertex) {
-                int a = i;
-                int b = node->vertex;
+        for (const Neighbor *node = lists[i]; node != NULL; node = node->next) {
+            if (i <= node->vertex) {
+                int a = map_vertex(i, change);
+                int b = map_vertex(node->vertex, change);
 
-                transform_edge(&a, &b, change, &split_edges);
-
-                if (!add_list_edge(result, a, b)) {
+                if ((a != b || change->keep_loops) &&
+                    !add_list_edge(result, a, b)) {
                     free_lists(result, change->size);
                     return NULL;
                 }
@@ -315,10 +298,21 @@ Neighbor **transform_lists(Neighbor **lists, int n, const Change *change)
         }
     }
 
-    if (change->split >= 0 &&
-        !add_list_edge(result, change->split, change->size - 1)) {
-        free_lists(result, change->size);
-        return NULL;
+    if (change->clone_source >= 0) {
+        int clone = change->size - 1;
+
+        for (const Neighbor *node = lists[change->clone_source];
+             node != NULL; node = node->next) {
+            if (!add_list_edge(result, clone, node->vertex)) {
+                free_lists(result, change->size);
+                return NULL;
+            }
+        }
+
+        if (!add_list_edge(result, clone, change->clone_source)) {
+            free_lists(result, change->size);
+            return NULL;
+        }
     }
 
     return result;
@@ -352,7 +346,7 @@ void print_menu(void)
 {
     puts("\n1. Identify two vertices");
     puts("2. Contract an edge");
-    puts("3. Split a vertex");
+    puts("3. Clone a vertex");
     puts("0. Exit");
 }
 
@@ -402,7 +396,13 @@ int main(void)
             continue;
         }
 
-        Change change = {n, -1, -1, -1};
+        Change change = {
+            .size = n,
+            .kept = -1,
+            .removed = -1,
+            .clone_source = -1,
+            .keep_loops = option != 2
+        };
 
         if (option == 3) {
             if (n == INT_MAX) {
@@ -410,7 +410,7 @@ int main(void)
                 continue;
             }
 
-            if (!read_vertex("Vertex to split: ", n, &change.split)) {
+            if (!read_vertex("Vertex to clone: ", n, &change.clone_source)) {
                 break;
             }
 
@@ -448,5 +448,6 @@ int main(void)
 
     free_lists(lists, n);
     free_matrix(matrix, n);
+
     return exit_code;
 }
