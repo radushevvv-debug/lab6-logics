@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 typedef struct Neighbor {
     int vertex;
@@ -99,32 +100,15 @@ int **allocate_matrix(int n)
     return matrix;
 }
 
-int read_matrix(int **matrix, int n)
+void generate_graph(int **matrix, int n)
 {
     for (int i = 0; i < n; i++) {
-        for (int j = 0; j < n; j++) {
-            char cell;
-
-            if (scanf(" %c", &cell) != 1 || (cell != '0' && cell != '1')) {
-                return 0;
-            }
-
-            matrix[i][j] = cell - '0';
-            if ((i == j && matrix[i][j] != 0) ||
-                (i > j && matrix[i][j] != matrix[j][i])) {
-                return 0;
-            }
+        for (int j = i + 1; j < n; j++) {
+            int edge = rand() % 2;
+            matrix[i][j] = edge;
+            matrix[j][i] = edge;
         }
     }
-
-    int ch;
-    while ((ch = getchar()) != '\n' && ch != EOF) {
-        if (!isspace((unsigned char)ch)) {
-            return 0;
-        }
-    }
-
-    return 1;
 }
 
 int vertex_label(int index, int removed)
@@ -387,12 +371,8 @@ int main(void)
         return EXIT_FAILURE;
     }
 
-    puts("Enter the adjacency matrix using 0 and 1:");
-    if (!read_matrix(matrix, n)) {
-        fprintf(stderr, "Expected a symmetric matrix with a zero diagonal.\n");
-        free_matrix(matrix, n);
-        return EXIT_FAILURE;
-    }
+    srand((unsigned int)time(NULL));
+    generate_graph(matrix, n);
 
     Neighbor **lists = build_lists(matrix, n);
     if (lists == NULL) {
